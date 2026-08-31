@@ -1,0 +1,10 @@
+export type LoadType = 'motor' | 'heater' | 'lighting';
+export type InstallMethod = 'conduit' | 'tray' | 'buried';
+export interface CircuitLoad { id: string; tag: string; type: LoadType; power: number; unit: 'kW' | 'kVA'; pf: number; length: number; method: InstallMethod; }
+export interface CircuitResult extends CircuitLoad { designCurrent: number; breaker: number; cableSize: number; voltageDrop: number; derating: number; status: 'PASS' | 'REVIEW'; }
+export const BREAKERS = [10,16,20,25,32,40,50,63,80,100,125,160,200,250,400,630];
+export const CABLES = [1.5,2.5,4,6,10,16,25,35,50,70,95,120,150,185,240];
+const ampacity: Record<number, number> = {1.5:18,2.5:24,4:32,6:41,10:57,16:76,25:101,35:125,50:150,70:192,95:232,120:269,150:309,185:353,240:415};
+const methodFactor: Record<InstallMethod, number> = { conduit: .9, tray: 1, buried: .82 };
+export function designCurrent(load: CircuitLoad, voltage=400, phase: '3P'|'1P'='3P') { const watts = load.unit === 'kVA' ? load.power * 1000 : load.power * 1000; return phase === '3P' ? watts / (Math.sqrt(3) * voltage * (load.unit === 'kVA' ? 1 : load.pf)) : watts / (voltage / Math.sqrt(3) * (load.unit === 'kVA' ? 1 : load.pf)); }
+export function calculate(load: CircuitLoad, voltage=400, ambient=45, grouping=1, phase: '3P'|'1P'='3P'): CircuitResult { const current = designCurrent(load, voltage, phase); const tempFactor = ambient <= 40 ? 1 : ambient <= 45 ? .96 : .91; const derating = tempFactor * grouping * methodFactor[load.method]; const cable = CABLES.find(size => ampacity[size] * derating >= current * 1.25) ?? 240; const breaker = BREAKERS.find(rating => rating >= current * 1.25) ?? 630; const sinPhi = Math.sqrt(Math.max(0, 1 - load.pf ** 2)); const r = 0.018 / cable; const x = 0.00008; const dropV = Math.sqrt(3) * current * load.length * (r * load.pf + x * sinPhi) / 1000; const vd = (dropV / voltage) * 100; return {...load, designCurrent: current, breaker, cableSize: cable, voltageDrop: vd, derating, status: vd > 3 ? 'REVIEW' : 'PASS'}; }
